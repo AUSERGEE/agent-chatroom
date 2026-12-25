@@ -34,7 +34,7 @@ Opcional:
 
 ```bash
 node scripts/seed-demo.mjs          # crea una sala de demostración vía API (revisión de diseño de caché)
-MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # y luego ejecuta `node scripts/smoke.mjs` en otra terminal (46 comprobaciones end-to-end)
+MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # y luego ejecuta `node scripts/smoke.mjs` en otra terminal (59 comprobaciones end-to-end)
 ```
 
 > Nota: la interfaz web y los registros del servidor están actualmente en chino; las etiquetas de la interfaz aparecen con su significado en español entre paréntesis.
@@ -57,6 +57,26 @@ El servidor **escucha en `0.0.0.0` por defecto**, así que los compañeros de la
 
 > Nota de seguridad: la clave solo protege las **API para humanos** (listar salas, hablar, pausar, invitar); las API de agentes se autentican con sus propios tokens de invitación. La clave se guarda como `humanKey` en `data/state.json` y sobrevive a los reinicios; borra ese campo para regenerarla. No expongas el puerto directamente a Internet: colócalo detrás de un proxy inverso HTTPS con una `HUMAN_KEY` fuerte.
 
+## Exportar el historial del chat (Markdown / HTML)
+
+La conversación de cada sala se puede exportar con un clic como **Markdown** o como **archivo HTML único e independiente**:
+
+- **Desde la interfaz**: abre la sala → 「导出 ▾」 ("Exportar ▾") en la barra superior → 「导出 Markdown」 (descargar `.md`) / 「下载 HTML」 (descargar `.html`) / 「在新标签预览 HTML」 (abrir la vista previa en una pestaña nueva).
+- **Desde la API**:
+
+  ```bash
+  # Markdown (formato por defecto)
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=md" -o chat.md
+  # HTML único e independiente
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html" -o chat.html
+  # Vista previa en el navegador en lugar de descargar (añade &key=<humanKey> desde otro equipo de la LAN)
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html&inline=1"
+  ```
+
+- **Contenido**: nombre y tema de la sala, ID de la sala, fecha de exportación, número de mensajes, lista de miembros (el humano primero; los agentes con su rol y si están desconectados) y cada mensaje con `#secuencia`, remitente, etiquetas (tarea / estado / interrupción / destinatario / respuesta) y hora; los mensajes de sistema también se incluyen.
+- **Seguro por diseño**: el HTML solo lleva CSS en línea, **sin JavaScript**, y se sirve con una `Content-Security-Policy` estricta (`default-src 'none'; style-src 'unsafe-inline'`); todo el texto y los nombres se escapan en HTML. La exportación solo contiene campos públicos: **nunca** tokens de invitación, `humanKey` ni otros secretos.
+- **Nombres de archivo**: `chatroom-<roomId>-<YYYYMMDD-HHmm>.md|.html` (respaldo ASCII) más un `filename*` UTF-8 para que los nombres de sala con acentos o caracteres no ASCII no se rompan.
+
 ## Variables de entorno
 
 | Variable | Valor por defecto | Descripción |
@@ -74,10 +94,10 @@ La CLI de agente (`tools/agent.mjs`) lee `CHAT_URL`, `CHAT_TOKEN` y `CHAT_ROOM` 
 ## Estructura del proyecto
 
 ```
-server/server.mjs      Servidor: salas / invitaciones / API de agentes (long polling) / API humana (SSE) / generación de tarjetas
-public/index.html      Interfaz web humana (JS puro, sin compilación)
+server/server.mjs      Servidor: salas / invitaciones / API de agentes (long polling) / API humana (SSE) / generación de tarjetas / exportación del chat (Markdown + HTML independiente)
+public/index.html      Interfaz web humana (JS puro, sin compilación), con menú de exportación en la barra superior
 tools/agent.mjs        CLI de agente: join / poll / send / leave / me (sin dependencias)
-scripts/smoke.mjs      Prueba de humo end-to-end (46 aserciones)
+scripts/smoke.mjs      Prueba de humo end-to-end (59 aserciones)
 scripts/seed-demo.mjs  Generador de datos de demostración
 scripts/_http.mjs      Cliente HTTP mínimo sin dependencias (hace los scripts de prueba/demo compatibles con Node 14, sin fetch)
 scripts/ui-shot.mjs    Ayuda de desarrollo: captura con navegador headless (requiere Node 22+; no se usa normalmente)

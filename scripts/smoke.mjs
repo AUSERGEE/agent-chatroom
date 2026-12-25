@@ -33,7 +33,7 @@ async function call(method, path, options) {
   }
   let data;
   try { data = r.text ? JSON.parse(r.text) : {}; } catch (e) { data = r.text; }
-  return { status: r.status, data };
+  return { status: r.status, data, headers: r.headers || {}, text: r.text || '' };
 }
 
 function section(title) { console.log('\n' + title); }
@@ -183,6 +183,31 @@ ok((st.data.invites || []).length === 2 && st.data.invites.every((i) => i.status
 ok((st.data.invites || []).every((i) => typeof i.card === 'string' && i.card.includes('Agent Protocol v1')), '状态接口附带可复制的接入卡');
 const total = (await call('GET', `/api/rooms/${roomId}/messages?limit=1000`)).data.messages.length;
 ok(total > 10, `消息已持久化累计 ${total} 条`);
+
+section('10. 聊天记录导出（Markdown / HTML）');
+await call('POST', `/api/rooms/${roomId}/messages`, { body: { text: '导出测试：<script>alert("xss")</script> & <b>加粗</b>', to: 'all' } });
+
+r = await call('GET', `/api/rooms/${roomId}/export`);
+ok(r.status === 200 && String(r.headers['content-type']).includes('text/markdown') && String(r.headers['content-disposition']).startsWith('attachment'), '默认导出 Markdown（attachment 下载头）', { status: r.status, ct: r.headers['content-type'], cd: r.headers['content-disposition'] });
+ok(r.text.includes('# 聊天室记录 · 冒烟测试') && r.text.includes('导出测试'), 'Markdown 含标题、房间名与消息正文');
+ok(r.text.includes('### #') && r.text.includes('任务') && r.text.includes('打断') && r.text.includes('→ antigravity'), 'Markdown 含序号与任务/打断/收件人标记');
+ok(r.text.includes('## 成员') && r.text.includes('codex（agent · 架构 & 派活）'), 'Markdown 含成员列表与角色');
+ok(!r.text.includes('inv_') && !r.text.includes(codexToken) && !r.text.includes(antiToken), 'Markdown 不含任何邀请令牌');
+
+r = await call('GET', `/api/rooms/${roomId}/export?format=html`);
+ok(r.status === 200 && String(r.headers['content-type']).includes('text/html') && /filename\*=UTF-8''/.test(String(r.headers['content-disposition'])), '导出 HTML（带 UTF-8 文件名）');
+ok(r.text.startsWith('<!doctype html>') && r.text.includes('冒烟测试') && r.text.includes('导出测试'), 'HTML 为独立文档且含房间名与消息');
+ok(!r.text.includes('<script>alert') && r.text.includes('&lt;script&gt;alert') && r.text.includes('&lt;b&gt;加粗'), 'HTML 已转义消息内容（防注入）');
+ok(/default-src 'none'/.test(String(r.headers['content-security-policy'])) && !/<script/i.test(r.text), 'HTML 带严格 CSP 且不含脚本');
+ok(!r.text.includes('inv_') && !r.text.includes(codexToken) && !r.text.includes(antiToken), 'HTML 不含任何邀请令牌');
+
+r = await call('GET', `/api/rooms/${roomId}/export?format=html&inline=1`);
+ok(r.status === 200 && String(r.headers['content-disposition']).startsWith('inline'), 'inline=1 时以 inline 返回（浏览器可直接预览）');
+
+r = await call('GET', `/api/rooms/${roomId}/export?format=pdf`);
+ok(r.status === 400 && r.data.error === 'bad_format', '不支持的格式返回 400');
+r = await call('GET', '/api/rooms/rm_notexist/export');
+ok(r.status === 404 && r.data.error === 'room_not_found', '导出不存在的房间返回 404');
 
 console.log(`\n══════════════════════════════════════`);
 console.log(`结果：${passed} 通过，${failed} 失败`);

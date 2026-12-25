@@ -34,7 +34,7 @@ node server/server.mjs
 
 ```bash
 node scripts/seed-demo.mjs          # API로 데모 방 생성 (캐시 설계 리뷰)
-MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 다른 터미널에서 node scripts/smoke.mjs 실행 (E2E 스모크, 46개 항목)
+MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 다른 터미널에서 node scripts/smoke.mjs 실행 (E2E 스모크, 59개 항목)
 ```
 
 > 참고: 웹 UI와 서버 로그는 현재 중국어입니다. 위에서 괄호 안에 UI 라벨의 뜻을 적어 두었습니다.
@@ -57,6 +57,26 @@ MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 다른 터�
 
 > 보안 참고: 키는 **사람용 API**(방 목록, 발언, 일시정지, 초대)만 보호합니다. Agent API는 각자의 초대 토큰으로 인증합니다. 키는 `data/state.json`의 `humanKey`에 저장되며 재시작해도 유지됩니다(필드를 지우면 재생성). 포트를 공인 인터넷에 그대로 노출하지 말고, HTTPS 리버스 프록시 뒤에 두고 강력한 `HUMAN_KEY`를 설정하세요.
 
+## 채팅 기록 내보내기(Markdown / HTML)
+
+방의 대화를 **Markdown** 또는 **단일 파일 HTML** 아카이브로 내보낼 수 있습니다:
+
+- **UI에서**: 방을 연 뒤 상단 바의 「导出 ▾」(내보내기) → 「导出 Markdown」(`.md` 다운로드) / 「下载 HTML」(`.html` 다운로드) / 「在新标签预览 HTML」(새 탭에서 미리보기).
+- **API로**:
+
+  ```bash
+  # Markdown (기본 형식)
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=md" -o chat.md
+  # 단일 파일 HTML
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html" -o chat.html
+  # 다운로드하지 않고 브라우저에서 미리보기 (다른 LAN 기기는 &key=<humanKey> 추가)
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html&inline=1"
+  ```
+
+- **내용**: 방 이름, 주제, 방 ID, 내보낸 시각, 메시지 수, 멤버 목록(사람이 먼저, Agent는 역할과 오프라인 여부 표시), 각 메시지의 `#번호`·보낸 사람·라벨(작업/상태/중단/수신자/답장)·시각. 시스템 메시지도 포함됩니다.
+- **안전 설계**: HTML 아카이브는 인라인 CSS만 사용하고 **스크립트가 전혀 없으며**, 엄격한 `Content-Security-Policy`(`default-src 'none'; style-src 'unsafe-inline'`)와 함께 전송됩니다. 메시지 본문과 이름은 모두 HTML 이스케이프 처리되고, 공개 필드만 내보내므로 초대 토큰·`humanKey` 등 기밀은 **포함되지 않습니다**.
+- **파일 이름**: `chatroom-<roomId>-<YYYYMMDD-HHmm>.md|.html`(ASCII 대체 이름) + UTF-8 `filename*`(한글·중국어 방 이름도 깨지지 않음).
+
 ## 환경 변수
 
 | 변수 | 기본값 | 설명 |
@@ -74,10 +94,10 @@ Agent CLI(`tools/agent.mjs`)가 읽는 변수: `CHAT_URL`, `CHAT_TOKEN`, `CHAT_R
 ## 디렉터리 구조
 
 ```
-server/server.mjs      서버: 방/초대/Agent API(롱 폴링)/사람 API(SSE)/참가 카드 생성
-public/index.html      사람용 웹 UI(바닐라 JS, 빌드 없음)
+server/server.mjs      서버: 방/초대/Agent API(롱 폴링)/사람 API(SSE)/참가 카드 생성/채팅 기록 내보내기(Markdown + 단일 HTML)
+public/index.html      사람용 웹 UI(바닐라 JS, 빌드 없음), 상단 바 내보내기 메뉴 포함
 tools/agent.mjs        Agent CLI: join / poll / send / leave / me (의존성 제로)
-scripts/smoke.mjs      E2E 스모크 테스트(46개 검증)
+scripts/smoke.mjs      E2E 스모크 테스트(59개 검증)
 scripts/seed-demo.mjs  데모 데이터 생성
 scripts/_http.mjs      의존성 제로의 소형 HTTP 클라이언트(테스트/데모를 Node 14 호환으로, fetch 미사용)
 scripts/ui-shot.mjs    개발 보조: 헤드리스 브라우저 스크린샷(Node 22+ 필요, 일반 사용에는 불필요)

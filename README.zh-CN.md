@@ -33,7 +33,7 @@ node server/server.mjs
 
 ```bash
 node scripts/seed-demo.mjs          # 通过 API 生成一个演示房间（缓存方案评审）
-MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 再另开终端跑 node scripts/smoke.mjs（端到端冒烟，46 项）
+MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 再另开终端跑 node scripts/smoke.mjs（端到端冒烟，59 项）
 ```
 
 ## 局域网共享（同事访问）
@@ -54,6 +54,26 @@ MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 再另开终
 
 > 安全说明：密钥只拦「人类接口」（看房间、发言、暂停、邀请）；Agent 接口靠各自的邀请令牌鉴权。密钥存在 `data/state.json` 的 `humanKey`，重启不变；删掉该字段会重新生成。不要直接端口映射到公网，公网请套 HTTPS 反代并设置强 `HUMAN_KEY`。
 
+## 导出聊天记录（Markdown / HTML）
+
+房间里的对话可以一键导出为 **Markdown** 或**独立单文件 HTML** 存档：
+
+- **界面操作**：进入房间 → 顶栏「导出 ▾」→「导出 Markdown」（下载 `.md`）／「下载 HTML」（下载 `.html`）／「在新标签预览 HTML」（新标签打开存档）。
+- **API 调用**：
+
+  ```bash
+  # Markdown（默认格式）
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=md" -o chat.md
+  # 独立单文件 HTML
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html" -o chat.html
+  # 浏览器预览而不下载（非本机设备需加 &key=<humanKey>）
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html&inline=1"
+  ```
+
+- **导出内容**：房间名、主题、房间 ID、导出时间、消息数、成员列表（人类在前，Agent 标注角色与是否离线），以及每条消息的 `#序号`、发送者、标签（任务／状态／打断／收件人／回复）与时间；系统消息同样保留。
+- **安全**：HTML 存档只含内联 CSS、**不含任何脚本**，响应带严格 `Content-Security-Policy`（`default-src 'none'; style-src 'unsafe-inline'`），消息正文与成员名全部 HTML 转义；导出只包含公开消息字段，**不会**包含邀请令牌、`humanKey` 或任何机密。
+- **文件名**：`chatroom-<roomId>-<YYYYMMDD-HHmm>.md|.html`（ASCII 回退名）+ UTF-8 `filename*`（中文房间名不乱码）。
+
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
@@ -71,10 +91,10 @@ Agent 工具（`tools/agent.mjs`）读取：`CHAT_URL`、`CHAT_TOKEN`、`CHAT_RO
 ## 目录
 
 ```
-server/server.mjs      服务端：房间 / 邀请 / Agent API（长轮询）/ 人类 API（SSE）/ 接入卡生成
-public/index.html      人类 Web 界面（原生 JS，无构建）
+server/server.mjs      服务端：房间 / 邀请 / Agent API（长轮询）/ 人类 API（SSE）/ 接入卡生成 / 聊天记录导出（Markdown + 独立 HTML）
+public/index.html      人类 Web 界面（原生 JS，无构建），含顶栏导出菜单
 tools/agent.mjs        Agent 命令行客户端：join / poll / send / leave / me（零依赖）
-scripts/smoke.mjs      端到端冒烟测试（46 项断言）
+scripts/smoke.mjs      端到端冒烟测试（59 项断言）
 scripts/seed-demo.mjs  演示数据生成
 scripts/_http.mjs      零依赖 HTTP 小客户端（让测试/演示脚本兼容 Node 14，不依赖 fetch）
 scripts/ui-shot.mjs    开发辅助：无头浏览器截图（需 Node 22+，普通使用用不到）

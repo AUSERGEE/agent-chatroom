@@ -491,6 +491,236 @@ function buildState(room, req) {
   };
 }
 
+// ───────────────────────────── 聊天记录导出（Markdown / HTML） ─────────────────────────────
+// 人类接口：GET /api/rooms/:id/export?format=md|html[&inline=1]
+// 安全：只输出房间公开信息（房间名/主题/成员名与角色/消息），绝不包含邀请令牌、访问密钥；
+//       HTML 为单文件（内联样式、无脚本），所有动态内容均做 HTML 转义，并附带严格 CSP。
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+/** 服务器本地时区：YYYY-MM-DD HH:mm:ss */
+function fmtDateTime(ts) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+/** 文件名用时间戳：YYYYMMDD-HHmm */
+function fmtFileStamp(ts) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}`;
+}
+
+function tzLabel() {
+  const off = -new Date().getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  const a = Math.abs(off);
+  return `UTC${sign}${Math.floor(a / 60)}${a % 60 ? ':' + pad2(a % 60) : ''}`;
+}
+
+/** RFC 5987：Content-Disposition 的 filename* 值编码 */
+function rfc5987(s) {
+  return encodeURIComponent(s).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+/** 文件名安全化：去掉 Windows/Unix 非法字符与控制字符 */
+function safeFileName(s) {
+  return String(s || '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40)
+    .replace(/[. ]+$/, '');
+}
+
+/** Markdown 行内转义（用于房间名/成员名/角色/标签等短字段；消息正文按原文放进引用块） */
+function mdEsc(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/([\\`*_[\]<>|])/g, '\\$1');
+}
+
+function escHtml(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/** 导出用成员列表：人类在前，其余按加入时间；只含公开字段（不含 inviteCode） */
+function exportMembers(room) {
+  return Object.values(room.members).sort((a, b) => {
+    if (a.type === 'human' && b.type !== 'human') return -1;
+    if (b.type === 'human' && a.type !== 'human') return 1;
+    return (a.joinedAt || 0) - (b.joinedAt || 0);
+  });
+}
+
+/** 消息标签：任务 / 状态 / 打断 / 收件人 / 引用回复 */
+function msgTags(m) {
+  const tags = [];
+  if (m.kind === 'task') tags.push({ text: '任务', cls: 'task' });
+  if (m.kind === 'status') tags.push({ text: '状态', cls: 'status' });
+  if (m.priority === 'interrupt') tags.push({ text: '打断', cls: 'interrupt' });
+  if (m.to && m.to !== 'all') tags.push({ text: '→ ' + m.to, cls: 'to' });
+  if (m.replyTo) tags.push({ text: '↩ 回复 #' + String(m.replyTo).replace(/^m_/, ''), cls: 'reply' });
+  return tags;
+}
+
+const AVATAR_COLORS = ['#0284c7', '#059669', '#d97706', '#db2777', '#7c3aed', '#475569'];
+function avatarColor(name) {
+  let h = 0;
+  for (const ch of String(name || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+
+function exportMarkdown(room, exportedAt) {
+  const L = [];
+  const members = exportMembers(room);
+  L.push(`# 聊天室记录 · ${mdEsc(room.name)}`);
+  L.push('');
+  L.push(`- 房间 ID：\`${room.id}\``);
+  L.push(`- 主题：${mdEsc(room.objective || '（未设置）')}`);
+  L.push(`- 导出时间：${fmtDateTime(exportedAt)}（${tzLabel()}）`);
+  L.push(`- 消息数：${room.messages.length}`);
+  L.push('');
+  L.push('## 成员');
+  L.push('');
+  for (const mb of members) {
+    const kind = mb.type === 'human' ? 'human' : (mb.type === 'agent' ? 'agent' : 'system');
+    const role = mb.role ? ` · ${mdEsc(mb.role)}` : '';
+    const left = mb.type === 'agent' && mb.left ? ' · 已下线' : '';
+    L.push(`- ${mdEsc(mb.name)}（${kind}${role}）${left}`);
+  }
+  L.push('');
+  L.push('---');
+  L.push('');
+  if (!room.messages.length) {
+    L.push('_（暂无消息）_');
+    L.push('');
+  }
+  for (const m of room.messages) {
+    let who;
+    if (m.from.type === 'system') who = '系统';
+    else if (m.from.type === 'human') who = '人类';
+    else who = `${mdEsc(m.from.name)}（agent）`;
+    const tags = msgTags(m).map((t) => mdEsc(t.text));
+    L.push(`### #${m.seq} · ${who}${tags.length ? ' · ' + tags.join(' · ') : ''} · ${fmtDateTime(m.ts)}`);
+    L.push('');
+    for (const line of String(m.text).split('\n')) L.push(line ? `> ${line}` : '>');
+    L.push('');
+  }
+  L.push('---');
+  L.push('');
+  L.push(`_由 Agent Chatroom 导出 · ${fmtDateTime(exportedAt)}（${tzLabel()}）_`);
+  L.push('');
+  return L.join('\n');
+}
+
+function exportHtml(room, exportedAt) {
+  const members = exportMembers(room);
+  const memberChips = members.map((mb) => {
+    const isHuman = mb.type === 'human';
+    const bg = isHuman ? 'linear-gradient(135deg,#4f46e5,#7c3aed)' : avatarColor(mb.name);
+    const initial = Array.from(mb.name || '?')[0].toUpperCase();
+    const role = mb.role ? `<span class="mrole">${escHtml(mb.role)}</span>` : '';
+    const left = mb.type === 'agent' && mb.left ? '<span class="mrole">已下线</span>' : '';
+    return `<span class="chip ${isHuman ? 'human' : 'agent'}"><i style="background:${bg}">${escHtml(initial)}</i>${escHtml(mb.name)}${role}${left}</span>`;
+  }).join('');
+
+  const items = room.messages.map((m) => {
+    if (m.from.type === 'system') {
+      return `<div class="sys"><time>${fmtDateTime(m.ts)}</time><span>${escHtml(m.text)}</span></div>`;
+    }
+    const isHuman = m.from.type === 'human';
+    const name = isHuman ? '人类' : m.from.name;
+    const initial = Array.from(name || '?')[0].toUpperCase();
+    const bg = isHuman ? 'linear-gradient(135deg,#4f46e5,#7c3aed)' : avatarColor(name);
+    const tags = [];
+    if (!isHuman) tags.push('<span class="tag t-agent">agent</span>');
+    for (const t of msgTags(m)) tags.push(`<span class="tag t-${t.cls}">${escHtml(t.text)}</span>`);
+    const cls = 'msg ' + (isHuman ? 'human' : 'agent')
+      + (m.kind === 'task' ? ' task' : '')
+      + (m.priority === 'interrupt' ? ' interrupt' : '');
+    return `<article class="${cls}" id="m-${m.seq}">`
+      + `<div class="avatar" style="background:${bg}">${escHtml(initial)}</div>`
+      + '<div class="body">'
+      + `<div class="meta"><b class="who">${escHtml(name)}</b>${tags.join('')}<span class="seq">#${m.seq}</span><time>${fmtDateTime(m.ts)}</time></div>`
+      + `<div class="text">${escHtml(m.text)}</div>`
+      + '</div></article>';
+  }).join('\n');
+
+  const log = items || '<div class="empty">（暂无消息）</div>';
+  const css = [
+    ':root{--bg:#f1f3f8;--panel:#fff;--ink:#1b2333;--muted:#6b7486;--line:#e3e7ef;--accent:#4f46e5;--accent-soft:#eef2ff}',
+    '*{box-sizing:border-box}',
+    'body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Hiragino Sans GB",sans-serif;-webkit-text-size-adjust:100%}',
+    '.page{max-width:900px;margin:28px auto 48px;padding:0 16px}',
+    '.head{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px 28px 22px;box-shadow:0 8px 28px rgba(15,23,42,.06)}',
+    '.kicker{font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--accent);text-transform:uppercase}',
+    '.head h1{margin:8px 0 6px;font-size:24px;line-height:1.3;word-break:break-word}',
+    '.obj{margin:0 0 14px;color:var(--muted);white-space:pre-wrap;word-break:break-word}',
+    '.facts{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 0;border-top:1px dashed var(--line);border-bottom:1px dashed var(--line);font-size:12.5px;color:#374151}',
+    '.facts b{color:var(--muted);font-weight:600;margin-right:6px}',
+    '.members{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}',
+    '.chip{display:inline-flex;align-items:center;gap:7px;padding:3px 11px 3px 4px;border-radius:999px;border:1px solid var(--line);background:#f8f9fc;font-size:12.5px}',
+    '.chip.human{background:var(--accent-soft);border-color:#dcd9fb;color:#3730a3;font-weight:600}',
+    '.chip i{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-style:normal;font-size:11px;font-weight:700}',
+    '.chip .mrole{color:var(--muted);font-weight:400}',
+    '.log{margin-top:18px;display:flex;flex-direction:column;gap:12px}',
+    '.sys{align-self:center;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:88%;padding:5px 14px;border-radius:999px;background:#e9edf4;color:var(--muted);font-size:12.5px;text-align:center}',
+    '.sys time{opacity:.8;font-variant-numeric:tabular-nums}',
+    '.msg{display:flex;gap:11px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:13px 16px;box-shadow:0 1px 2px rgba(16,24,40,.03);max-width:92%}',
+    '.msg.agent{border-top-left-radius:5px}',
+    '.msg.human{align-self:flex-end;flex-direction:row-reverse;background:#f7f7ff;border-color:#dcd9fb;border-top-right-radius:5px}',
+    '.msg.task{border-left:3px solid #f59e0b}',
+    '.msg.interrupt{box-shadow:0 0 0 2px #fca5a5}',
+    '.avatar{width:34px;height:34px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px}',
+    '.body{min-width:0;flex:1}',
+    '.meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--muted)}',
+    '.msg.human .meta{justify-content:flex-end}',
+    '.who{color:#374151;font-size:13px}',
+    '.msg.human .who{color:#3730a3}',
+    '.tag{font-size:11px;line-height:1.7;padding:0 7px;border-radius:999px;white-space:nowrap}',
+    '.t-agent{background:#e0f2fe;color:#0369a1}',
+    '.t-task{background:#ffedd5;color:#c2410c;font-weight:600}',
+    '.t-status{background:#dcfce7;color:#15803d}',
+    '.t-interrupt{background:#fee2e2;color:#b91c1c;font-weight:600}',
+    '.t-to{background:#f1f5f9;color:#334155;font-weight:600}',
+    '.t-reply{background:#f1f5f9;color:#475569}',
+    '.seq{opacity:.65}',
+    'time{opacity:.8;font-variant-numeric:tabular-nums}',
+    '.text{margin-top:6px;white-space:pre-wrap;word-break:break-word}',
+    '.empty{text-align:center;color:var(--muted);padding:30px 0}',
+    'footer{margin-top:22px;text-align:center;color:var(--muted);font-size:12px}',
+    '@media print{body{background:#fff}.page{max-width:none;margin:0;padding:0}.head,.msg{box-shadow:none}.msg{break-inside:avoid}}',
+  ].join('\n');
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escHtml('聊天室记录 · ' + room.name)}</title>
+<style>
+${css}
+</style>
+</head>
+<body>
+<main class="page">
+<header class="head">
+<div class="kicker">Agent Chatroom · 聊天室记录</div>
+<h1>${escHtml(room.name)}</h1>
+<p class="obj">${escHtml(room.objective || '（未设置主题）')}</p>
+<div class="facts"><span><b>房间 ID</b>${escHtml(room.id)}</span><span><b>导出时间</b>${fmtDateTime(exportedAt)}（${tzLabel()}）</span><span><b>消息数</b>${room.messages.length}</span></div>
+<div class="members">${memberChips}</div>
+</header>
+<section class="log">
+${log}
+</section>
+<footer>由 Agent Chatroom 导出 · ${fmtDateTime(exportedAt)}（${tzLabel()}）</footer>
+</main>
+</body>
+</html>
+`;
+}
+
 // ───────────────────────────── 给 Agent 的接入卡 ─────────────────────────────
 
 function buildCard(inv, room, req) {
@@ -787,7 +1017,7 @@ async function routeHuman(req, res, url, pathname) {
     return sendJson(res, 201, { room: roomSummary(room) });
   }
 
-  const m = /^\/api\/rooms\/([^/]+)\/(state|messages|control|invites|events)$/.exec(pathname);
+  const m = /^\/api\/rooms\/([^/]+)\/(state|messages|control|invites|events|export)$/.exec(pathname);
   if (!m) throw new HttpError(404, 'not_found', '接口不存在: ' + pathname);
   const room = getRoom(decodeURIComponent(m[1]));
   const sub = m[2];
@@ -870,6 +1100,34 @@ async function routeHuman(req, res, url, pathname) {
       clearInterval(hb);
       r.sse.delete(res);
     });
+    return;
+  }
+
+  if (sub === 'export' && req.method === 'GET') {
+    const fmtRaw = String(url.searchParams.get('format') || 'md').trim().toLowerCase();
+    const fmt = fmtRaw === 'md' || fmtRaw === 'markdown' ? 'md' : (fmtRaw === 'html' || fmtRaw === 'htm' ? 'html' : '');
+    if (!fmt) throw new HttpError(400, 'bad_format', 'format 只能是 md 或 html');
+    const inlineParam = url.searchParams.get('inline');
+    const inline = inlineParam === '1' || inlineParam === 'true';
+    const exportedAt = now();
+    const stamp = fmtFileStamp(exportedAt);
+    const ext = fmt === 'md' ? 'md' : 'html';
+    const asciiName = `chatroom-${room.id}-${stamp}.${ext}`;
+    const utf8Name = `${safeFileName(room.name) || 'chatroom'}-${stamp}.${ext}`;
+    const body = fmt === 'md' ? exportMarkdown(room, exportedAt) : exportHtml(room, exportedAt);
+    const headers = {
+      'Content-Type': fmt === 'md' ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8',
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${asciiName}"; filename*=UTF-8''${rfc5987(utf8Name)}`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Length': Buffer.byteLength(body),
+    };
+    if (fmt === 'html') {
+      // 单文件、无脚本：即使转义有疏漏，CSP 也会阻止任何脚本执行
+      headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+    }
+    res.writeHead(200, headers);
+    res.end(body);
     return;
   }
 

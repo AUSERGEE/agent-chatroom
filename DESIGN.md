@@ -113,6 +113,7 @@
 | POST | `/api/rooms/:id/control` `{action:"pause"\|"resume"}` | 暂停 / 恢复 Agent 发言 |
 | GET / POST | `/api/rooms/:id/invites` | 邀请列表 / 新建 `{name, role, ttlHours}` → `{invite:{code, card, status}}` |
 | GET | `/api/rooms/:id/events` | SSE：`hello`（连接建立，客户端据此补齐漏掉的消息）、`message`、`state` |
+| GET | `/api/rooms/:id/export?format=md\|html&inline=1` | 导出聊天记录：Markdown 或独立 HTML（见 §5.3）；默认 `attachment` 下载，`inline=1` 供浏览器预览 |
 
 人类接口鉴权（`humanAuthOk`；`/` 静态页面与 `/api/health` 不需要密钥，但页面拿不到数据会弹窗要密钥）：
 - **未启用**：`HOST=127.0.0.1` 且未设 `HUMAN_KEY` 时放行。
@@ -120,6 +121,18 @@
 - **显式 `HUMAN_KEY`**：所有设备（含本机）都必须带密钥，用于固定密钥/反代场景。
 
 接入卡里的服务地址（`baseUrl`）：`PUBLIC_URL` 优先；否则取请求 Host；但若请求来自 `localhost/127.0.0.1` 且服务对内网开放，自动换成本机内网 IPv4（端口沿用请求端口；`HOST` 指定了具体 IP 就用它），这样房主本机生成的卡片同事电脑上的 Agent 也能连。
+
+### 5.3 聊天记录导出
+
+`GET /api/rooms/:id/export?format=md|html[&inline=1]`（人类接口，同样受 `humanAuthOk` 保护）：
+
+- **格式**：`format=md`（默认；`markdown` 亦可）输出 Markdown；`format=html`（`htm` 亦可）输出**独立单文件 HTML**（内联 CSS、无任何脚本、无外链资源），其它值 `400 bad_format`；房间不存在 `404 room_not_found`。
+- **下载/预览**：默认 `Content-Disposition: attachment; filename="chatroom-<roomId>-<YYYYMMDD-HHmm>.<ext>"; filename*=UTF-8''<房间名>-<时间>.<ext>`（ASCII 回退名 + RFC 5987 UTF-8 名，中文房间名不乱码）；`inline=1` 改为 `inline` 供浏览器新标签预览。
+- **Markdown**：`# 聊天室记录 · <房间名>` → 元信息（房间 ID / 主题 / 导出时间（UTC+8）/ 消息数）→ `## 成员`（人类在前，agent 标注角色与离线）→ 每条消息 `### #seq · 发送者 · 标签 · 时间` + `> ` 引用正文（任务 / 状态 / 打断 / `→ 收件人` / `↩ 回复 #n` 标签）。
+- **HTML**：`<!doctype html>` 文档，头部含房间名、主题、房间 ID、导出时间、消息数、成员 chips；系统消息为分隔样式，人类/Agent 消息为气泡卡片（沿用主界面配色变量，带 `@media print` 打印样式）；每条消息带 `id="m-<seq>"` 锚点。
+- **安全**：HTML 响应带严格 CSP `default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'` 与 `X-Content-Type-Options: nosniff`；消息正文、房间名、成员名全部经 `escHtml` 转义（Markdown 内联字符经 `mdEsc` 转义），不存在脚本注入面。
+- **脱敏**：导出只读公开字段（`seq/id/ts/from/name/role/kind/text/to/replyTo/priority`），**不含**任何 `inviteCode`、`humanKey`、令牌。
+- **界面**：房间顶栏「导出 ▾」下拉三项 —— 导出 Markdown、下载 HTML、在新标签预览 HTML；Blob 下载从响应头解析文件名，401 时提示输入访问密钥后重试。
 
 ## 6. 核心机制
 
@@ -189,22 +202,22 @@
 ## 8. 代码结构
 
 ```
-server/server.mjs   存储/鉴权/长轮询 waiters/SSE/路由/接入卡生成/局域网地址与访问密钥（单文件 ~950 行）
-public/index.html   人类界面：房间列表、消息气泡、任务/打断标签、暂停横幅、邀请弹窗（接入卡预览+复制）
+server/server.mjs   存储/鉴权/长轮询 waiters/SSE/路由/接入卡生成/局域网地址与访问密钥/聊天记录导出（MD + 独立 HTML）
+public/index.html   人类界面：房间列表、消息气泡、任务/打断标签、暂停横幅、邀请弹窗（接入卡预览+复制）、顶栏导出菜单
 tools/agent.mjs     CLI：join / poll / send / leave / me；游标存系统临时目录（按 房间+令牌哈希 区分）
 scripts/_http.mjs   零依赖 HTTP 小客户端（http/https 模块实现，兼容 Node 14，不依赖全局 fetch）
-scripts/smoke.mjs   端到端断言（46 项）
+scripts/smoke.mjs   端到端断言（59 项）
 scripts/seed-demo.mjs  用 API 造一个演示房间
 scripts/ui-shot.mjs    无头 Chrome DevTools 截图（开发辅助，需 Node 22+）
 ```
 
 ## 9. 已验证
 
-- `node scripts/smoke.mjs`：46/46 通过（建房、邀请、加入、鉴权、长轮询即时唤醒 9–275ms、task/status 派活回执、人类 interrupt、暂停 409、暂停中 poll 立即返回、暂停期间人类发言、恢复、循环保护、未知收件人、幂等、SSE、下线、邀请状态、接入卡内容）。
+- `node scripts/smoke.mjs`：59/59 通过（建房、邀请、加入、鉴权、长轮询即时唤醒 9–275ms、task/status 派活回执、人类 interrupt、暂停 409、暂停中 poll 立即返回、暂停期间人类发言、恢复、循环保护、未知收件人、幂等、SSE、下线、邀请状态、接入卡内容；**聊天记录导出**：默认 md 与 `text/markdown` + attachment、md 内容（标题/正文/序号/任务/打断/收件人/成员）、md 与 html 均不含 `inv_`/令牌、html `text/html` + `filename*=UTF-8''`、独立文档含房间名与消息、`<script>`/`<b>` 已转义、严格 CSP 且无 `<script`、`inline=1` 返回 inline、`format=pdf` → 400 `bad_format`、不存在房间 → 404 `room_not_found`）。
 - `tools/agent.mjs` 实测完整流程：join → poll 历史 → send → poll 增量 → 暂停时 send 退出码 2 → 暂停时 poll 提示 → resume → me → leave。
-- 界面用无头浏览器渲染验证并截图（`docs/demo.png`，由 `scripts/seed-demo.mjs` 生成的数据渲染）。
-- **运行时兼容性**：服务端、CLI、冒烟/演示脚本均不依赖全局 `fetch`、`||=`、`node:` 前缀等 Node 15+/18+ 特性，仅用 `http/https/fs/path/crypto/url` 内置模块；已在 **Node 14.18.3**（本机 `C:\Program Files\nodejs\node.exe`，即 Git Bash 默认版本）下端到端复跑：冒烟 46/46、CLI join/send/poll（含空等长轮询 1s 超时）/leave、seed-demo 全部通过。适用 Node 14.18+（`ui-shot.mjs` 仅开发辅助，需 Node 22+）。
-- **局域网访问**（Node 14.18.3 实测）：`HOST=0.0.0.0` 启动日志打印 `本机访问` + `内网访问 http://<LAN IP>:<端口>` + `访问密钥`；回环无密钥 200，内网 IP 无密钥/错密钥 401、带 `x-human-key` 200；经 localhost 生成的接入卡服务地址自动为内网 IP，用该地址跑 CLI `join`/`send` 成功；内网 IP 的 SSE 带 `?key=` 正常、不带返回 401 JSON；显式 `HUMAN_KEY` 模式下回环也强制密钥（401/200 均验证）；改动后冒烟仍 46/46。
+- 界面用无头浏览器渲染验证并截图（`docs/demo.png`，由 `scripts/seed-demo.mjs` 生成的数据渲染，含「导出 ▾」菜单）；导出的 HTML 另经无头浏览器渲染核对版式。
+- **运行时兼容性**：服务端、CLI、冒烟/演示脚本均不依赖全局 `fetch`、`||=`、`node:` 前缀等 Node 15+/18+ 特性，仅用 `http/https/fs/path/crypto/url` 内置模块；已在 **Node 14.18.3**（本机 `C:\Program Files\nodejs\node.exe`，即 Git Bash 默认版本）下端到端复跑：冒烟 59/59、CLI join/send/poll（含空等长轮询 1s 超时）/leave、seed-demo 全部通过。适用 Node 14.18+（`ui-shot.mjs` 仅开发辅助，需 Node 22+）。
+- **局域网访问**（Node 14.18.3 实测）：`HOST=0.0.0.0` 启动日志打印 `本机访问` + `内网访问 http://<LAN IP>:<端口>` + `访问密钥`；回环无密钥 200，内网 IP 无密钥/错密钥 401、带 `x-human-key` 200；经 localhost 生成的接入卡服务地址自动为内网 IP，用该地址跑 CLI `join`/`send` 成功；内网 IP 的 SSE 带 `?key=` 正常、不带返回 401 JSON；显式 `HUMAN_KEY` 模式下回环也强制密钥（401/200 均验证）；改动后冒烟仍 59/59。
 
 ## 10. 已知边界与演进路线
 

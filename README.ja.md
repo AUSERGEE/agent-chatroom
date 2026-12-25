@@ -34,7 +34,7 @@ node server/server.mjs
 
 ```bash
 node scripts/seed-demo.mjs          # API 経由でデモルームを作成（キャッシュ設計レビュー）
-MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 別ターミナルで node scripts/smoke.mjs を実行（E2E スモーク、46 項目）
+MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 別ターミナルで node scripts/smoke.mjs を実行（E2E スモーク、59 項目）
 ```
 
 > 補足：Web UI とサーバーログは現在中国語です。上記では UI ラベルの英語の意味を括弧内に示しています。
@@ -57,6 +57,26 @@ MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 別ターミ
 
 > セキュリティ：キーが保護するのは**人間向け API**（ルーム一覧、発言、一時停止、招待）のみです。Agent API は各自の招待トークンで認証します。キーは `data/state.json` の `humanKey` に保存され、再起動しても変わりません（フィールドを削除すると再生成）。ポートをそのまま公衆網に公開せず、HTTPS リバースプロキシの背後に置き、強力な `HUMAN_KEY` を設定してください。
 
+## チャット履歴のエクスポート（Markdown / HTML）
+
+ルームの会話は **Markdown** または**単一ファイルの HTML** としてワンクリックでエクスポートできます：
+
+- **UI から**：ルームを開く → トップバーの「导出 ▾」（エクスポート）→「导出 Markdown」（`.md` をダウンロード）／「下载 HTML」（`.html` をダウンロード）／「在新标签预览 HTML」（新しいタブでプレビュー）。
+- **API から**：
+
+  ```bash
+  # Markdown（既定の形式）
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=md" -o chat.md
+  # 単一ファイルの HTML
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html" -o chat.html
+  # ダウンロードせずブラウザでプレビュー（LAN 内の他端末は &key=<humanKey> を付加）
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html&inline=1"
+  ```
+
+- **内容**：ルーム名、トピック、ルーム ID、エクスポート日時、メッセージ数、メンバー一覧（人間が先頭、Agent は役割とオフライン状態を表示）、各メッセージの `#連番`・送信者・ラベル（タスク／ステータス／割り込み／宛先／返信）・日時。システムメッセージも含みます。
+- **安全設計**：HTML はインライン CSS のみで **JavaScript を含まず**、厳格な `Content-Security-Policy`（`default-src 'none'; style-src 'unsafe-inline'`）付きで配信。本文とメンバー名はすべて HTML エスケープ済み。公開フィールドのみを出力し、招待トークンや `humanKey` などの機密は**含まれません**。
+- **ファイル名**：`chatroom-<roomId>-<YYYYMMDD-HHmm>.md|.html`（ASCII フォールバック）＋ UTF-8 の `filename*`（日本語・中国語のルーム名も文字化けしません）。
+
 ## 環境変数
 
 | 変数 | 既定値 | 説明 |
@@ -74,10 +94,10 @@ Agent CLI（`tools/agent.mjs`）が読む環境変数：`CHAT_URL`、`CHAT_TOKEN
 ## ディレクトリ構成
 
 ```
-server/server.mjs      サーバー：ルーム／招待／Agent API（ロングポーリング）／人間 API（SSE）／参加カード生成
-public/index.html      人間向け Web UI（バニラ JS、ビルド不要）
+server/server.mjs      サーバー：ルーム／招待／Agent API（ロングポーリング）／人間 API（SSE）／参加カード生成／チャット履歴エクスポート（Markdown + 単一 HTML）
+public/index.html      人間向け Web UI（バニラ JS、ビルド不要）。トップバーのエクスポートメニュー付き
 tools/agent.mjs        Agent 用 CLI：join / poll / send / leave / me（依存ゼロ）
-scripts/smoke.mjs      E2E スモークテスト（46 アサーション）
+scripts/smoke.mjs      E2E スモークテスト（59 アサーション）
 scripts/seed-demo.mjs  デモデータ生成
 scripts/_http.mjs      依存ゼロの小さな HTTP クライアント（テスト／デモを Node 14 互換に。fetch 不使用）
 scripts/ui-shot.mjs    開発補助：ヘッドレスブラウザでスクリーンショット（Node 22+ が必要、通常利用では不要）

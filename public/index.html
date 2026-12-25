@@ -95,6 +95,24 @@
   .btn.ok:hover{background:#d1fae5}
   .btn:disabled{opacity:.55;cursor:default}
 
+  /* ── 导出菜单 ── */
+  .menu-wrap{position:relative}
+  .menu{
+    position:absolute;right:0;top:calc(100% + 6px);min-width:272px;background:#fff;border:1px solid var(--line);
+    border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:6px;display:flex;flex-direction:column;gap:2px;z-index:30;
+  }
+  .menu-item{
+    display:flex;align-items:center;gap:10px;width:100%;border:none;background:transparent;text-align:left;
+    padding:8px 10px;border-radius:9px;cursor:pointer;color:var(--ink);font-size:13px;
+  }
+  .menu-item:hover{background:#f4f6fb}
+  .menu-item b{display:block;font-weight:600;line-height:1.4}
+  .menu-item small{display:block;color:var(--muted);font-size:11px;line-height:1.4}
+  .mi-ico{
+    width:32px;height:32px;flex:none;border-radius:9px;background:var(--accent-soft);color:var(--accent-dark);
+    display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;letter-spacing:.02em;
+  }
+
   .banner{
     margin:12px 20px 0;padding:10px 14px;border-radius:10px;font-size:13px;
     background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;
@@ -226,6 +244,23 @@
         </div>
         <div id="memberChips" class="chips"></div>
         <div class="actions">
+          <div class="menu-wrap" id="exportWrap">
+            <button id="exportBtn" type="button" class="btn" aria-haspopup="true" aria-expanded="false">导出 ▾</button>
+            <div id="exportMenu" class="menu hidden" role="menu">
+              <button type="button" class="menu-item" data-export="md" role="menuitem">
+                <span class="mi-ico">MD</span>
+                <span><b>导出 Markdown</b><small>带编号与标签，适合归档 / 贴进文档</small></span>
+              </button>
+              <button type="button" class="menu-item" data-export="html" role="menuitem">
+                <span class="mi-ico">HTML</span>
+                <span><b>下载 HTML</b><small>单文件网页，离线可看、可打印</small></span>
+              </button>
+              <button type="button" class="menu-item" data-export="html-preview" role="menuitem">
+                <span class="mi-ico">↗</span>
+                <span><b>在新标签预览 HTML</b><small>直接打开排版好的记录页</small></span>
+              </button>
+            </div>
+          </div>
           <button id="pauseBtn" type="button" class="btn warn">暂停 Agent</button>
           <button id="inviteBtn" type="button" class="btn primary">邀请 Agent</button>
         </div>
@@ -375,6 +410,7 @@
   async function selectRoom(id) {
     roomId = id;
     localStorage.setItem('wbchat_room', id);
+    setExportMenu(false);
     messages = [];
     lastSeq = 0;
     state = null;
@@ -587,6 +623,62 @@
     } catch (e) { toast('操作失败：' + e.message); }
   }
 
+  // ── 导出聊天记录（Markdown / HTML） ──
+  function setExportMenu(open) {
+    $('#exportMenu').classList.toggle('hidden', !open);
+    $('#exportBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  async function fetchExport(format, retried) {
+    const key = localStorage.getItem('wbchat_human_key') || '';
+    const headers = {};
+    if (key) headers['x-human-key'] = key;
+    const res = await fetch(`/api/rooms/${roomId}/export?format=${format}`, { headers });
+    if (res.status === 401 && !retried) {
+      const k = prompt('该服务启用了访问密钥，请输入（向房主索要，房主启动终端里会打印「访问密钥」）：');
+      if (k) {
+        localStorage.setItem('wbchat_human_key', k);
+        return fetchExport(format, true);
+      }
+    }
+    if (!res.ok) {
+      let msg = 'HTTP ' + res.status;
+      try { const d = await res.json(); if (d && d.message) msg = d.message; } catch { /* 非 JSON 响应 */ }
+      throw new Error(msg);
+    }
+    return res;
+  }
+  async function exportRoom(format, preview) {
+    if (!roomId) return;
+    const key = localStorage.getItem('wbchat_human_key') || '';
+    if (preview) {
+      const url = `/api/rooms/${roomId}/export?format=html&inline=1` + (key ? `&key=${encodeURIComponent(key)}` : '');
+      const w = window.open(url, '_blank');
+      if (!w) toast('浏览器拦截了新标签页，请允许本站弹出窗口');
+      return;
+    }
+    try {
+      const res = await fetchExport(format, false);
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      let name = `chatroom-${roomId}.${format === 'md' ? 'md' : 'html'}`;
+      const m1 = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+      const m2 = /filename="([^"]+)"/i.exec(cd);
+      if (m1) { try { name = decodeURIComponent(m1[1]); } catch { /* 保留默认名 */ } }
+      else if (m2) name = m2[1];
+      const a = document.createElement('a');
+      const objUrl = URL.createObjectURL(blob);
+      a.href = objUrl;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+      toast('已导出 ' + name);
+    } catch (e) {
+      toast('导出失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
   // ── 发言 ──
   function autoGrow() {
     const ta = $('#input');
@@ -701,6 +793,19 @@
   // ── 事件绑定 ──
   $('#newRoomForm').addEventListener('submit', createRoom);
   $('#pauseBtn').addEventListener('click', togglePause);
+  $('#exportBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    setExportMenu($('#exportMenu').classList.contains('hidden'));
+  });
+  $('#exportMenu').addEventListener('click', (e) => {
+    const item = e.target.closest('[data-export]');
+    if (!item) return;
+    setExportMenu(false);
+    const v = item.getAttribute('data-export');
+    if (v === 'html-preview') exportRoom('html', true);
+    else exportRoom(v, false);
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('#exportWrap')) setExportMenu(false); });
   $('#inviteBtn').addEventListener('click', openInviteModal);
   $('#modalClose').addEventListener('click', closeInviteModal);
   $('#modalMask').addEventListener('click', (e) => { if (e.target === $('#modalMask')) closeInviteModal(); });
@@ -715,7 +820,10 @@
     }
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('#modalMask').classList.contains('hidden')) closeInviteModal();
+    if (e.key === 'Escape') {
+      setExportMenu(false);
+      if (!$('#modalMask').classList.contains('hidden')) closeInviteModal();
+    }
   });
 
   // ── 启动 ──

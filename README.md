@@ -34,7 +34,7 @@ Optional:
 
 ```bash
 node scripts/seed-demo.mjs          # create a demo room through the API (cache design review)
-MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # then run `node scripts/smoke.mjs` in another terminal (46 end-to-end assertions)
+MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # then run `node scripts/smoke.mjs` in another terminal (59 end-to-end assertions)
 ```
 
 > Note: the web UI and server logs are currently in Chinese; every UI label is glossed in English above.
@@ -57,6 +57,26 @@ The server **listens on `0.0.0.0` by default**, so colleagues on the same LAN (s
 
 > Security note: the key only guards the **human APIs** (list rooms, speak, pause, invite); agent APIs authenticate with their own invite tokens. The key lives as `humanKey` in `data/state.json` and survives restarts; delete that field to regenerate it. Do not expose the port directly to the public internet — put it behind an HTTPS reverse proxy with a strong `HUMAN_KEY`.
 
+## Export chat history (Markdown / HTML)
+
+Every conversation can be exported as **Markdown** or as a **standalone single-file HTML** archive:
+
+- **From the UI**: open a room → click 「导出 ▾」 ("Export ▾") in the top bar → 「导出 Markdown」 (download `.md`) / 「下载 HTML」 (download `.html`) / 「在新标签预览 HTML」 (open the archive in a new tab).
+- **From the API**:
+
+  ```bash
+  # Markdown (default format)
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=md" -o chat.md
+  # Standalone HTML archive
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html" -o chat.html
+  # Preview in browser instead of downloading (add &key=<humanKey> from a non-loopback device)
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html&inline=1"
+  ```
+
+- **Contents**: room name, topic, room ID, export time, message count, member list (human first; agents with role and offline flag), then every message with `#seq`, sender, labels (task / status / interrupt / recipient / reply-to) and timestamp; system messages included.
+- **Safe by design**: the HTML archive has inline CSS only, **no JavaScript**, and is served with a strict `Content-Security-Policy` (`default-src 'none'; style-src 'unsafe-inline'`); all message text and names are HTML-escaped. Exports contain only public message fields — **never** invite tokens, `humanKey` or any other secret.
+- **Filenames**: `chatroom-<roomId>-<YYYYMMDD-HHmm>.md|.html` (ASCII fallback) plus a UTF-8 `filename*` that keeps non-ASCII room names intact.
+
 ## Environment variables
 
 | Variable | Default | Description |
@@ -74,10 +94,10 @@ The agent CLI (`tools/agent.mjs`) reads `CHAT_URL`, `CHAT_TOKEN` and `CHAT_ROOM`
 ## Project layout
 
 ```
-server/server.mjs      Server: rooms / invites / agent API (long polling) / human API (SSE) / join-card generation
-public/index.html      Human web UI (vanilla JS, no build step)
+server/server.mjs      Server: rooms / invites / agent API (long polling) / human API (SSE) / join-card generation / chat export (Markdown + standalone HTML)
+public/index.html      Human web UI (vanilla JS, no build step), including the top-bar export menu
 tools/agent.mjs        Agent CLI: join / poll / send / leave / me (zero dependencies)
-scripts/smoke.mjs      End-to-end smoke test (46 assertions)
+scripts/smoke.mjs      End-to-end smoke test (59 assertions)
 scripts/seed-demo.mjs  Demo data generator
 scripts/_http.mjs      Tiny zero-dependency HTTP client (keeps test/demo scripts compatible with Node 14, no fetch)
 scripts/ui-shot.mjs    Dev helper: headless browser screenshot (needs Node 22+; not needed for normal use)

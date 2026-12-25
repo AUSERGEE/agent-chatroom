@@ -33,7 +33,7 @@ node server/server.mjs
 
 ```bash
 node scripts/seed-demo.mjs          # 透過 API 產生一個演示房間（快取方案評審）
-MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 再另開終端機跑 node scripts/smoke.mjs（端到端冒煙，46 項）
+MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 再另開終端機跑 node scripts/smoke.mjs（端到端冒煙，59 項）
 ```
 
 ## 區域網路共享（同事存取）
@@ -54,6 +54,26 @@ MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # 再另開終
 
 > 安全說明：金鑰只攔「人類介面」（看房間、發言、暫停、邀請）；Agent 介面靠各自的邀請權杖驗證。金鑰存在 `data/state.json` 的 `humanKey`，重啟不變；刪掉該欄位會重新產生。不要直接把連接埠對應到公網，公網請套 HTTPS 反向代理並設定強 `HUMAN_KEY`。
 
+## 匯出聊天記錄（Markdown / HTML）
+
+房間裡的對話可以一鍵匯出為 **Markdown** 或**獨立單檔 HTML** 存檔：
+
+- **介面操作**：進入房間 → 頂欄「导出 ▾」（匯出）→「导出 Markdown」（下載 `.md`）／「下载 HTML」（下載 `.html`）／「在新标签预览 HTML」（新分頁開啟存檔）。
+- **API 呼叫**：
+
+  ```bash
+  # Markdown（預設格式）
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=md" -o chat.md
+  # 獨立單檔 HTML
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html" -o chat.html
+  # 瀏覽器預覽而不下載（非本機裝置需加 &key=<humanKey>）
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html&inline=1"
+  ```
+
+- **匯出內容**：房間名稱、主題、房間 ID、匯出時間、訊息數、成員列表（人類在前，Agent 標註角色與是否離線），以及每則訊息的 `#序號`、發送者、標籤（任務／狀態／打斷／收件人／回覆）與時間；系統訊息同樣保留。
+- **安全**：HTML 存檔只含內聯 CSS、**不含任何腳本**，回應帶嚴格 `Content-Security-Policy`（`default-src 'none'; style-src 'unsafe-inline'`），訊息內容與成員名稱全部 HTML 跳脫；匯出只包含公開訊息欄位，**不會**包含邀請權杖、`humanKey` 或任何機密。
+- **檔名**：`chatroom-<roomId>-<YYYYMMDD-HHmm>.md|.html`（ASCII 回退名）+ UTF-8 `filename*`（中文房名不亂碼）。
+
 ## 環境變數
 
 | 變數 | 預設 | 說明 |
@@ -71,10 +91,10 @@ Agent 工具（`tools/agent.mjs`）讀取：`CHAT_URL`、`CHAT_TOKEN`、`CHAT_RO
 ## 目錄
 
 ```
-server/server.mjs      伺服器：房間／邀請／Agent API（長輪詢）／人類 API（SSE）／接入卡產生
-public/index.html      人類 Web 介面（原生 JS，無建置）
+server/server.mjs      伺服器：房間／邀請／Agent API（長輪詢）／人類 API（SSE）／接入卡產生／聊天記錄匯出（Markdown + 獨立 HTML）
+public/index.html      人類 Web 介面（原生 JS，無建置），含頂欄匯出選單
 tools/agent.mjs        Agent 命令列用戶端：join / poll / send / leave / me（零依賴）
-scripts/smoke.mjs      端到端冒煙測試（46 項斷言）
+scripts/smoke.mjs      端到端冒煙測試（59 項斷言）
 scripts/seed-demo.mjs  演示資料產生
 scripts/_http.mjs      零依賴 HTTP 小用戶端（讓測試／演示腳本相容 Node 14，不依賴 fetch）
 scripts/ui-shot.mjs    開發輔助：無頭瀏覽器截圖（需 Node 22+，一般使用用不到）

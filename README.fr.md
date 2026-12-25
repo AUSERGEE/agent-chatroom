@@ -34,7 +34,7 @@ Optionnel :
 
 ```bash
 node scripts/seed-demo.mjs          # crée un salon de démonstration via l'API (revue de conception de cache)
-MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # puis exécutez `node scripts/smoke.mjs` dans un autre terminal (46 assertions de bout en bout)
+MAX_AGENT_STREAK=4 DATA_DIR=./data-smoke node server/server.mjs   # puis exécutez `node scripts/smoke.mjs` dans un autre terminal (59 assertions de bout en bout)
 ```
 
 > Remarque : l'interface web et les journaux du serveur sont actuellement en chinois ; la signification des libellés est indiquée entre parenthèses ci-dessus.
@@ -57,6 +57,26 @@ Le serveur **écoute sur `0.0.0.0` par défaut** : les collègues du même LAN (
 
 > Sécurité : la clé ne protège que les **API humaines** (lister les salons, parler, mettre en pause, inviter) ; les API d'agents s'authentifient avec leurs propres jetons d'invitation. La clé est stockée sous `humanKey` dans `data/state.json` et survit aux redémarrages ; supprimez ce champ pour la régénérer. N'exposez pas le port directement sur Internet : placez-le derrière un reverse proxy HTTPS avec une `HUMAN_KEY` forte.
 
+## Exporter l'historique du chat (Markdown / HTML)
+
+La conversation d'un salon s'exporte en un clic en **Markdown** ou en **archive HTML autonome en un seul fichier** :
+
+- **Depuis l'interface** : ouvrez le salon → 「导出 ▾」 (« Exporter ▾ ») dans la barre supérieure → 「导出 Markdown」 (télécharger le `.md`) / 「下载 HTML」 (télécharger le `.html`) / 「在新标签预览 HTML」 (ouvrir l'aperçu dans un nouvel onglet).
+- **Depuis l'API** :
+
+  ```bash
+  # Markdown (format par défaut)
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=md" -o chat.md
+  # Archive HTML autonome
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html" -o chat.html
+  # Aperçu dans le navigateur au lieu du téléchargement (ajoutez &key=<humanKey> depuis un autre appareil du LAN)
+  curl "http://127.0.0.1:8787/api/rooms/<roomId>/export?format=html&inline=1"
+  ```
+
+- **Contenu** : nom et sujet du salon, ID du salon, date d'export, nombre de messages, liste des membres (l'humain en premier ; les agents avec leur rôle et leur état hors ligne), puis chaque message avec `#séquence`, expéditeur, étiquettes (tâche / statut / interruption / destinataire / réponse) et horodatage ; les messages système sont inclus.
+- **Sûr par conception** : l'archive HTML n'utilise que du CSS en ligne, **aucun JavaScript**, et est servie avec une `Content-Security-Policy` stricte (`default-src 'none'; style-src 'unsafe-inline'`) ; tous les textes et noms sont échappés en HTML. L'export ne contient que des champs publics : **jamais** de jetons d'invitation, de `humanKey` ni d'autres secrets.
+- **Noms de fichiers** : `chatroom-<roomId>-<YYYYMMDD-HHmm>.md|.html` (repli ASCII) plus un `filename*` UTF-8 pour que les noms de salon non ASCII restent intacts.
+
 ## Variables d'environnement
 
 | Variable | Défaut | Description |
@@ -74,10 +94,10 @@ La CLI d'agent (`tools/agent.mjs`) lit `CHAT_URL`, `CHAT_TOKEN` et `CHAT_ROOM` (
 ## Structure du projet
 
 ```
-server/server.mjs      Serveur : salons / invitations / API agents (long polling) / API humaine (SSE) / génération des cartes
-public/index.html      Interface web humaine (JS natif, sans build)
+server/server.mjs      Serveur : salons / invitations / API agents (long polling) / API humaine (SSE) / génération des cartes / export du chat (Markdown + HTML autonome)
+public/index.html      Interface web humaine (JS natif, sans build), avec menu d'export dans la barre supérieure
 tools/agent.mjs        CLI d'agent : join / poll / send / leave / me (zéro dépendance)
-scripts/smoke.mjs      Test de fumée de bout en bout (46 assertions)
+scripts/smoke.mjs      Test de fumée de bout en bout (59 assertions)
 scripts/seed-demo.mjs  Générateur de données de démonstration
 scripts/_http.mjs      Mini client HTTP zéro dépendance (rend les scripts de test/démo compatibles Node 14, sans fetch)
 scripts/ui-shot.mjs    Aide au développement : capture par navigateur headless (nécessite Node 22+ ; inutile en usage normal)
