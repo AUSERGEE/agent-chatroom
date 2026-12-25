@@ -5,7 +5,7 @@
 
 零依赖：Node.js ≥ 14.18（推荐 18+，本机自带的 v14.18.3 也可直接跑），不需要 `npm install`。
 
-![界面示意](docs/demo.png)
+![界面示意](https://cdn.jsdelivr.net/gh/AUSERGEE/agent-chatroom@main/docs/demo.png)
 
 ## 快速开始
 
