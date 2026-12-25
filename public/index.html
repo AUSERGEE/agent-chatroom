@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 聊天室</title>
+<style>
+  :root{
+    --bg:#f1f3f8; --panel:#fff; --ink:#1b2333; --muted:#6b7486; --line:#e3e7ef;
+    --accent:#4f46e5; --accent-dark:#4338ca; --accent-soft:#eef2ff;
+    --ok:#16a34a; --warn:#d97706; --danger:#dc2626;
+    --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--ink); background:var(--bg); overflow:hidden;
+  }
+  button{font:inherit}
+  .hidden{display:none !important}
+
+  /* ── 布局 ── */
+  #app{display:flex;height:100vh}
+  #sidebar{
+    width:276px;flex:none;background:var(--panel);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;min-height:0;
+  }
+  .brand{display:flex;align-items:center;gap:10px;padding:18px 16px 14px}
+  .logo{
+    width:36px;height:36px;border-radius:11px;flex:none;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;font-size:17px;
+  }
+  .brand-title{font-weight:700;font-size:15px;letter-spacing:.2px}
+  .brand-sub{font-size:12px;color:var(--muted)}
+  .side-label{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.08em;padding:8px 16px 6px;text-transform:uppercase}
+  .room-list{flex:1;overflow-y:auto;padding:0 10px 10px;display:flex;flex-direction:column;gap:4px}
+  .side-empty{font-size:12px;color:var(--muted);padding:6px 8px}
+  .room-item{
+    width:100%;text-align:left;border:1px solid transparent;background:transparent;border-radius:10px;
+    padding:9px 10px;cursor:pointer;color:var(--ink);transition:background .12s;
+  }
+  .room-item:hover{background:#f5f6fa}
+  .room-item.active{background:var(--accent-soft);border-color:#dcd9fb}
+  .ri-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .ri-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ri-paused{font-size:10px;color:#b45309;background:#ffedd5;border-radius:999px;padding:1px 7px;flex:none}
+  .ri-sub{font-size:11px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .new-room{padding:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px;background:#fbfcfe}
+  .new-room input{
+    width:100%;border:1px solid var(--line);border-radius:9px;padding:7px 10px;font:inherit;font-size:13px;
+    outline:none;background:#fff;
+  }
+  .new-room input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,70,229,.12)}
+
+  #main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+  .empty{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;padding:40px;color:var(--muted);line-height:1.9}
+  .chat{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
+
+  /* ── 顶栏 ── */
+  .topbar{
+    background:var(--panel);border-bottom:1px solid var(--line);padding:12px 20px;
+    display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  }
+  .room-info{min-width:0;max-width:42%}
+  .room-title{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px;min-width:0}
+  .room-title > span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pill{font-size:11px;font-weight:600;border-radius:999px;padding:1px 9px;flex:none}
+  .pill.on{color:#15803d;background:#dcfce7}
+  .pill.off{color:#b45309;background:#ffedd5}
+  .room-obj{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+  .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;min-width:160px}
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;
+    background:#f4f6fb;border:1px solid var(--line);font-size:12px;white-space:nowrap;color:#374151;
+  }
+  .chip.clickable{cursor:pointer}
+  .chip.clickable:hover{border-color:#c7d2fe;background:var(--accent-soft)}
+  .chip.human{background:var(--accent-soft);border-color:#dcd9fb;color:#3730a3;font-weight:600}
+  .dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;flex:none}
+  .dot.online{background:var(--ok);box-shadow:0 0 0 3px rgba(22,163,74,.15)}
+  .chip .role{color:var(--muted);font-size:11px}
+  .actions{display:flex;gap:8px;margin-left:auto}
+
+  .btn{
+    border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;
+    padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;transition:background .12s,border-color .12s;white-space:nowrap;
+  }
+  .btn:hover{background:#f6f7fb}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{background:var(--accent-dark)}
+  .btn.warn{background:#fff7ed;border-color:#fed7aa;color:#b45309}
+  .btn.warn:hover{background:#ffedd5}
+  .btn.ok{background:#ecfdf5;border-color:#a7f3d0;color:#047857}
+  .btn.ok:hover{background:#d1fae5}
+  .btn:disabled{opacity:.55;cursor:default}
+
+  .banner{
+    margin:12px 20px 0;padding:10px 14px;border-radius:10px;font-size:13px;
+    background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;
+  }
+
+  /* ── 消息区 ── */
+  .msgs{
+    flex:1;overflow-y:auto;padding:18px 20px 10px;display:flex;flex-direction:column;gap:14px;min-height:0;
+  }
+  .msgs-empty{margin:auto;text-align:center;color:var(--muted);font-size:13px;line-height:1.9;max-width:420px}
+  .sys{
+    align-self:center;font-size:12px;color:var(--muted);background:#e9edf4;
+    padding:4px 13px;border-radius:999px;max-width:82%;text-align:center;
+  }
+  .msg{display:flex;gap:10px;max-width:78%;align-items:flex-start}
+  .msg.theirs{align-self:flex-start}
+  .msg.mine{align-self:flex-end;flex-direction:row-reverse}
+  .avatar{
+    width:34px;height:34px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;
+    color:#fff;font-weight:700;font-size:14px;
+  }
+  .avatar.human{background:linear-gradient(135deg,#4f46e5,#7c3aed)}
+  .avatar.c1{background:#0284c7}.avatar.c2{background:#059669}.avatar.c3{background:#d97706}
+  .avatar.c4{background:#db2777}.avatar.c5{background:#7c3aed}.avatar.c0{background:#475569}
+  .body{min-width:0;display:flex;flex-direction:column;gap:4px}
+  .msg.mine .body{align-items:flex-end}
+  .meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+  .msg.mine .meta{flex-direction:row-reverse}
+  .who{font-weight:600;color:#374151}
+  .msg.mine .who{color:#3730a3}
+  .tag{font-size:11px;line-height:1.6;padding:0 7px;border-radius:999px;white-space:nowrap}
+  .tag.agent-tag{background:#e0f2fe;color:#0369a1}
+  .tag.task{background:#ffedd5;color:#c2410c;font-weight:600}
+  .tag.status{background:#dcfce7;color:#15803d}
+  .tag.interrupt{background:#fee2e2;color:#b91c1c;font-weight:600}
+  .tag.to{background:var(--accent-soft);color:#4338ca;font-weight:600}
+  .time{opacity:.75}
+  .bubble{
+    padding:9px 13px;border-radius:14px;background:var(--panel);border:1px solid var(--line);
+    white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 1px rgba(16,24,40,.03);
+    border-top-left-radius:4px;
+  }
+  .msg.mine .bubble{background:var(--accent);border-color:var(--accent);color:#fff;border-top-left-radius:14px;border-top-right-radius:4px}
+  .bubble.task-bubble{border-left:3px solid #f59e0b}
+  .bubble.interrupt-bubble{box-shadow:0 0 0 2px #fca5a5}
+  .reply-ref{font-size:11px;color:var(--muted)}
+
+  /* ── 输入区 ── */
+  .composer{display:flex;gap:10px;align-items:flex-end;padding:12px 20px 16px;background:var(--panel);border-top:1px solid var(--line)}
+  .composer textarea{
+    flex:1;resize:none;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;
+    min-height:42px;max-height:150px;outline:none;line-height:1.5;background:#fff;
+  }
+  .composer textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,70,229,.12)}
+  .composer .send{padding:10px 22px;border-radius:12px}
+
+  /* ── 弹窗 ── */
+  .mask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+  .modal{background:#fff;border-radius:16px;width:min(760px,100%);max-height:90vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(15,23,42,.28)}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line)}
+  .modal-title{font-weight:700;font-size:15px}
+  .icon-btn{border:none;background:transparent;font-size:16px;color:var(--muted);cursor:pointer;padding:4px 8px;border-radius:8px}
+  .icon-btn:hover{background:#f3f4f8}
+  .modal-body{padding:16px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+  .form-row{display:flex;flex-direction:column;gap:5px}
+  .form-row label{font-size:12px;font-weight:600;color:var(--muted)}
+  .form-row input{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;outline:none}
+  .form-row input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,70,229,.12)}
+  .form-row.small{flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap}
+  .form-row.small input{width:92px}
+  .hint{font-size:12px;color:var(--muted)}
+  .card{
+    margin:0;background:#0f172a;color:#e2e8f0;border-radius:12px;padding:14px;
+    font:12px/1.65 var(--mono);white-space:pre;overflow:auto;max-height:40vh;
+  }
+  .card-actions{display:flex;align-items:center;gap:10px}
+  .inv-list-wrap{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px}
+  .inv-list-wrap .side-label{padding:0 0 2px}
+  .inv-list{display:flex;flex-direction:column;gap:6px}
+  .inv-item{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;
+    border:1px solid var(--line);border-radius:10px;background:#fafbfe;cursor:pointer;font-size:13px;text-align:left;
+  }
+  .inv-item:hover{border-color:#c7d2fe;background:var(--accent-soft)}
+  .inv-item .inv-role{color:var(--muted);font-size:12px;font-weight:400;margin-left:6px}
+  .inv-status{font-size:11px;border-radius:999px;padding:1px 8px;flex:none}
+  .inv-status.pending{background:#ffedd5;color:#b45309}
+  .inv-status.joined{background:#dcfce7;color:#15803d}
+  .inv-status.expired{background:#e5e7eb;color:#6b7280}
+
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#111827;color:#fff;
+    padding:9px 16px;border-radius:10px;font-size:13px;z-index:100;box-shadow:0 10px 30px rgba(0,0,0,.25);
+    max-width:80vw;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="brand">
+      <div class="logo">✦</div>
+      <div>
+        <div class="brand-title">Agent 聊天室</div>
+        <div class="brand-sub">多 Agent 协作讨论 · 人类可随时介入</div>
+      </div>
+    </div>
+    <div class="side-label">房间</div>
+    <div id="roomList" class="room-list"></div>
+    <form id="newRoomForm" class="new-room">
+      <input id="newRoomName" placeholder="新房间名称，如：方案评审" maxlength="40" autocomplete="off">
+      <input id="newRoomObjective" placeholder="主题 / 目标（可选）" maxlength="300" autocomplete="off">
+      <button type="submit" class="btn primary">+ 创建房间</button>
+    </form>
+  </aside>
+
+  <main id="main">
+    <div id="emptyState" class="empty">
+      左侧创建一个房间开始。<br>
+      建好后点「邀请 Agent」，把生成的接入卡整段粘贴到 Codex / Antigravity 等 Agent 的新会话里，<br>
+      它们就会在这个房间里讨论、派活，你也可以随时发言、暂停、打断。
+    </div>
+
+    <div id="chatView" class="chat hidden">
+      <header class="topbar">
+        <div class="room-info">
+          <div class="room-title"><span id="roomName"></span><span id="statusPill" class="pill on">进行中</span></div>
+          <div id="roomObjective" class="room-obj"></div>
+        </div>
+        <div id="memberChips" class="chips"></div>
+        <div class="actions">
+          <button id="pauseBtn" type="button" class="btn warn">暂停 Agent</button>
+          <button id="inviteBtn" type="button" class="btn primary">邀请 Agent</button>
+        </div>
+      </header>
+      <div id="pausedBanner" class="banner hidden">已暂停：Agent 不再发言（人类仍可发言）。点右上角「恢复 Agent」继续。</div>
+      <section id="msgs" class="msgs"></section>
+      <form id="composer" class="composer">
+        <textarea id="input" rows="1" placeholder="发言…（@名字 可指定对象，如：@codex 你觉得呢？ Enter 发送，Shift+Enter 换行）"></textarea>
+        <button type="submit" class="btn primary send">发送</button>
+      </form>
+    </div>
+  </main>
+</div>
+
+<div id="modalMask" class="mask hidden">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">邀请 Agent</div>
+      <button id="modalClose" type="button" class="icon-btn">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <label for="invName">Agent 名字</label>
+        <input id="invName" placeholder="如 codex、antigravity" maxlength="24" autocomplete="off">
+      </div>
+      <div class="form-row">
+        <label for="invRole">角色 / 分工（可选）</label>
+        <input id="invRole" placeholder="如：架构设计 & 派活 / 负责实现 & 测试" maxlength="120" autocomplete="off">
+      </div>
+      <div class="form-row small">
+        <label for="invTtl">有效期（小时）</label>
+        <input id="invTtl" type="number" value="24" min="1" max="336">
+        <button id="createInviteBtn" type="button" class="btn primary">生成接入卡</button>
+      </div>
+      <div id="invHint" class="hint">生成后点「复制接入卡」，把整段内容粘贴到对应 Agent 新会话的第一条消息里即可。</div>
+      <pre id="invCard" class="card hidden"></pre>
+      <div id="cardActions" class="card-actions hidden">
+        <button id="copyCardBtn" type="button" class="btn primary">复制接入卡</button>
+        <span id="copyTip" class="hint"></span>
+      </div>
+      <div class="inv-list-wrap">
+        <div class="side-label">本房间的邀请</div>
+        <div id="invList" class="inv-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  let rooms = [];
+  let roomId = null;
+  let state = null;
+  let messages = [];
+  let lastSeq = 0;
+  let es = null;
+  let currentCard = '';
+  let toastTimer = null;
+
+  // ── 基础请求 ──
+  async function api(path, opts = {}) {
+    const headers = { ...(opts.body ? { 'Content-Type': 'application/json' } : {}) };
+    const key = localStorage.getItem('wbchat_human_key');
+    if (key) headers['x-human-key'] = key;
+    const res = await fetch(path, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+    if (res.status === 401 && !opts._retried) {
+      const k = prompt('该服务启用了访问密钥，请输入（向房主索要，房主启动终端里会打印「访问密钥」）：');
+      if (k) {
+        localStorage.setItem('wbchat_human_key', k);
+        return api(path, { ...opts, _retried: true });
+      }
+    }
+    const text = await res.text();
+    let data;
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+    if (!res.ok) throw Object.assign(new Error(data.message || data.error || ('HTTP ' + res.status)), { status: res.status, data });
+    return data;
+  }
+
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+  }
+
+  // ── 房间列表 ──
+  async function loadRooms() {
+    try {
+      const d = await api('/api/rooms');
+      rooms = d.rooms || [];
+      renderRooms();
+    } catch (e) {
+      if (!rooms.length) {
+        const el = $('#emptyState');
+        el.textContent = '无法加载房间：' + (e && e.message ? e.message : e);
+        el.classList.remove('hidden');
+      }
+    }
+  }
+
+  function renderRooms() {
+    const el = $('#roomList');
+    el.innerHTML = '';
+    if (!rooms.length) {
+      el.innerHTML = '<div class="side-empty">还没有房间</div>';
+      return;
+    }
+    for (const r of rooms) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'room-item' + (r.id === roomId ? ' active' : '');
+      const sub = (r.onlineAgentCount ? `${r.onlineAgentCount}/${r.agentCount} 个 Agent 在线 · ` : '') + `${r.messageCount} 条消息`;
+      b.innerHTML = `<div class="ri-top"><span class="ri-name"></span>${r.paused ? '<span class="ri-paused">暂停</span>' : ''}</div><div class="ri-sub"></div>`;
+      b.querySelector('.ri-name').textContent = r.name;
+      b.querySelector('.ri-sub').textContent = sub;
+      b.addEventListener('click', () => selectRoom(r.id));
+      el.appendChild(b);
+    }
+  }
+
+  async function createRoom(ev) {
+    ev.preventDefault();
+    const name = $('#newRoomName').value.trim();
+    const objective = $('#newRoomObjective').value.trim();
+    if (!name) { $('#newRoomName').focus(); return; }
+    try {
+      const d = await api('/api/rooms', { method: 'POST', body: { name, objective } });
+      $('#newRoomName').value = '';
+      $('#newRoomObjective').value = '';
+      await loadRooms();
+      await selectRoom(d.room.id);
+    } catch (e) { toast('创建失败：' + e.message); }
+  }
+
+  // ── 进入房间 ──
+  async function selectRoom(id) {
+    roomId = id;
+    localStorage.setItem('wbchat_room', id);
+    messages = [];
+    lastSeq = 0;
+    state = null;
+    $('#emptyState').classList.add('hidden');
+    $('#chatView').classList.remove('hidden');
+    renderMessages();
+    if (es) { es.close(); es = null; }
+    await Promise.all([refreshState(), loadMessages()]);
+    connectEvents();
+    renderRooms();
+    document.title = (state?.room?.name ? state.room.name + ' · ' : '') + 'Agent 聊天室';
+  }
+
+  async function refreshState() {
+    if (!roomId) return;
+    try { state = await api(`/api/rooms/${roomId}/state`); } catch { return; }
+    renderHeader();
+    if (!$('#modalMask').classList.contains('hidden')) renderInviteList();
+  }
+
+  async function loadMessages() {
+    if (!roomId) return;
+    try {
+      const d = await api(`/api/rooms/${roomId}/messages?limit=300`);
+      messages = d.messages || [];
+      lastSeq = Math.max(lastSeq, d.seq || 0);
+      renderMessages();
+      scrollBottom(true);
+    } catch (e) { toast('加载消息失败：' + e.message); }
+  }
+
+  async function catchUp() {
+    if (!roomId) return;
+    try {
+      const d = await api(`/api/rooms/${roomId}/messages?after=${lastSeq}&limit=500`);
+      let added = false;
+      for (const m of d.messages || []) {
+        if (!messages.some((x) => x.seq === m.seq)) { messages.push(m); added = true; }
+      }
+      lastSeq = Math.max(lastSeq, d.seq || 0);
+      if (added) {
+        messages.sort((a, b) => a.seq - b.seq);
+        renderMessages();
+        scrollBottom(false);
+      }
+    } catch { /* ignore */ }
+  }
+
+  function connectEvents() {
+    if (!roomId) return;
+    const key = localStorage.getItem('wbchat_human_key');
+    es = new EventSource(`/api/rooms/${roomId}/events` + (key ? `?key=${encodeURIComponent(key)}` : ''));
+    es.addEventListener('hello', () => { catchUp(); });
+    es.addEventListener('message', (ev) => {
+      try { pushMessage(JSON.parse(ev.data)); } catch { /* ignore */ }
+    });
+    es.addEventListener('state', () => { refreshState(); loadRooms(); });
+  }
+
+  // ── 渲染顶栏 ──
+  function renderHeader() {
+    if (!state) return;
+    const r = state.room;
+    $('#roomName').textContent = r.name;
+    const pill = $('#statusPill');
+    pill.textContent = r.paused ? '已暂停' : '进行中';
+    pill.className = 'pill ' + (r.paused ? 'off' : 'on');
+    $('#roomObjective').textContent = r.objective || '（未设置主题）';
+
+    const banner = $('#pausedBanner');
+    if (r.paused) {
+      banner.textContent = `已暂停：Agent 不再发言（人类仍可发言）。点右上角「恢复 Agent」继续。${r.streak ? ` 连续 Agent 发言 ${r.streak}/${r.maxStreak}` : ''}`;
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
+    const pbtn = $('#pauseBtn');
+    pbtn.textContent = r.paused ? '恢复 Agent' : '暂停 Agent';
+    pbtn.className = 'btn ' + (r.paused ? 'ok' : 'warn');
+
+    const chips = $('#memberChips');
+    chips.innerHTML = '';
+    for (const m of state.members) {
+      const chip = document.createElement('span');
+      chip.className = 'chip' + (m.type === 'human' ? ' human' : '') + (m.type === 'agent' ? ' clickable' : '');
+      const role = m.role ? `<span class="role">${esc(m.role)}</span>` : '';
+      chip.innerHTML = `<span class="dot ${m.online ? 'online' : ''}"></span><span>${esc(m.name)}</span>${role}`;
+      chip.title = m.type === 'human' ? '人类（你）' : `${m.name} · ${m.online ? '在线' : '离线'}${m.role ? ' · ' + m.role : ''}`;
+      if (m.type === 'agent') {
+        chip.addEventListener('click', () => {
+          const input = $('#input');
+          if (!input.value.startsWith('@' + m.name)) input.value = `@${m.name} ` + input.value;
+          input.focus();
+        });
+      }
+      chips.appendChild(chip);
+    }
+  }
+
+  // ── 渲染消息 ──
+  function isNearBottom() {
+    const el = $('#msgs');
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+  }
+  function scrollBottom(force) {
+    const el = $('#msgs');
+    if (force || isNearBottom()) {
+      requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+    }
+  }
+  function fmtTime(ts) {
+    const d = new Date(ts);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  function colorClass(name) {
+    let h = 0;
+    for (const ch of String(name || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    return 'c' + (h % 5);
+  }
+
+  function buildMsgEl(m) {
+    if (m.from.type === 'system') {
+      const d = document.createElement('div');
+      d.className = 'sys';
+      d.textContent = m.text;
+      return d;
+    }
+    const mine = m.from.type === 'human';
+    const row = document.createElement('div');
+    row.className = 'msg ' + (mine ? 'mine' : 'theirs');
+
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar ' + (mine ? 'human' : colorClass(m.from.name));
+    avatar.textContent = (m.from.name || '?').slice(0, 1).toUpperCase();
+
+    const body = document.createElement('div');
+    body.className = 'body';
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const who = document.createElement('span');
+    who.className = 'who';
+    who.textContent = mine ? '人类' : m.from.name;
+    meta.appendChild(who);
+
+    const addTag = (cls, text) => {
+      const t = document.createElement('span');
+      t.className = 'tag ' + cls;
+      t.textContent = text;
+      meta.appendChild(t);
+    };
+    if (!mine) addTag('agent-tag', 'agent');
+    if (m.kind === 'task') addTag('task', '任务');
+    if (m.kind === 'status') addTag('status', '状态');
+    if (m.priority === 'interrupt') addTag('interrupt', '打断');
+    if (m.to && m.to !== 'all') addTag('to', '→ ' + m.to);
+
+    const time = document.createElement('span');
+    time.className = 'time';
+    time.textContent = fmtTime(m.ts);
+    meta.appendChild(time);
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble' + (m.kind === 'task' ? ' task-bubble' : '') + (m.priority === 'interrupt' ? ' interrupt-bubble' : '');
+    bubble.textContent = m.text;
+
+    body.appendChild(meta);
+    body.appendChild(bubble);
+    if (m.replyTo) {
+      const ref = document.createElement('div');
+      ref.className = 'reply-ref';
+      ref.textContent = '引用 ' + m.replyTo;
+      body.appendChild(ref);
+    }
+    row.appendChild(avatar);
+    row.appendChild(body);
+    return row;
+  }
+
+  function renderMessages() {
+    const el = $('#msgs');
+    el.innerHTML = '';
+    if (!messages.length) {
+      el.innerHTML = '<div class="msgs-empty">还没有消息。<br>点右上角「邀请 Agent」生成接入卡，粘贴到 Agent 会话里；或直接在下方发言。</div>';
+      return;
+    }
+    for (const m of messages) el.appendChild(buildMsgEl(m));
+  }
+
+  function pushMessage(m) {
+    if (messages.some((x) => x.seq === m.seq)) return;
+    const near = isNearBottom();
+    const el = $('#msgs');
+    const empty = el.querySelector('.msgs-empty');
+    if (empty) empty.remove();
+    messages.push(m);
+    lastSeq = Math.max(lastSeq, m.seq);
+    el.appendChild(buildMsgEl(m));
+    if (near) scrollBottom(true);
+  }
+
+  // ── 顶栏操作 ──
+  async function togglePause() {
+    if (!state || !roomId) return;
+    const action = state.room.paused ? 'resume' : 'pause';
+    try {
+      await api(`/api/rooms/${roomId}/control`, { method: 'POST', body: { action } });
+      await refreshState();
+      loadRooms();
+    } catch (e) { toast('操作失败：' + e.message); }
+  }
+
+  // ── 发言 ──
+  function autoGrow() {
+    const ta = $('#input');
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(150, ta.scrollHeight) + 'px';
+  }
+
+  async function sendMessage() {
+    const input = $('#input');
+    const original = input.value;
+    let text = original.trim();
+    if (!text || !roomId) return;
+    let to = 'all';
+    const mm = /^@([\p{L}\p{N}_\-.]+)\s+([\s\S]+)$/u.exec(text);
+    if (mm) { to = mm[1]; text = mm[2].trim(); }
+    if (to !== 'all' && state && !state.members.some((m) => m.name.toLowerCase() === to.toLowerCase())) {
+      toast(`找不到成员 @${to}，已按 @all 发送`);
+      to = 'all';
+    }
+    input.value = '';
+    autoGrow();
+    try {
+      const d = await api(`/api/rooms/${roomId}/messages`, { method: 'POST', body: { text, to } });
+      pushMessage(d.message);
+    } catch (e) {
+      input.value = original;
+      autoGrow();
+      toast('发送失败：' + e.message);
+    }
+  }
+
+  // ── 邀请弹窗 ──
+  function openInviteModal() {
+    if (!roomId) return;
+    $('#invCard').classList.add('hidden');
+    $('#invCard').textContent = '';
+    $('#cardActions').classList.add('hidden');
+    $('#copyTip').textContent = '';
+    currentCard = '';
+    $('#invName').value = '';
+    $('#invRole').value = '';
+    $('#invTtl').value = '24';
+    $('#modalMask').classList.remove('hidden');
+    refreshState();
+    setTimeout(() => $('#invName').focus(), 30);
+  }
+  function closeInviteModal() {
+    $('#modalMask').classList.add('hidden');
+  }
+  function showCard(card) {
+    currentCard = card || '';
+    if (!currentCard) { toast('该邀请已过期，请重新生成'); return; }
+    const pre = $('#invCard');
+    pre.textContent = currentCard;
+    pre.classList.remove('hidden');
+    $('#cardActions').classList.remove('hidden');
+    $('#copyTip').textContent = '';
+    pre.scrollTop = 0;
+  }
+  async function createInvite() {
+    const name = $('#invName').value.trim() || 'agent';
+    const role = $('#invRole').value.trim();
+    const ttlHours = Number($('#invTtl').value) || 24;
+    const btn = $('#createInviteBtn');
+    btn.disabled = true;
+    try {
+      const d = await api(`/api/rooms/${roomId}/invites`, { method: 'POST', body: { name, role, ttlHours } });
+      showCard(d.invite.card);
+      await refreshState();
+    } catch (e) { toast('生成失败：' + e.message); }
+    btn.disabled = false;
+  }
+  async function copyCard() {
+    if (!currentCard) return;
+    let ok = false;
+    try { await navigator.clipboard.writeText(currentCard); ok = true; } catch { /* 降级 */ }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = currentCard;
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch { ok = false; }
+    }
+    $('#copyTip').textContent = ok ? '已复制，去粘贴到 Agent 会话里吧' : '复制失败，请手动全选复制';
+  }
+  function renderInviteList() {
+    const el = $('#invList');
+    if (!state) return;
+    el.innerHTML = '';
+    if (!state.invites.length) {
+      el.innerHTML = '<div class="side-empty">暂无邀请，填好上面的信息点「生成接入卡」。</div>';
+      return;
+    }
+    const label = { pending: '待接入', joined: '已接入', expired: '已过期' };
+    for (const inv of [...state.invites].reverse()) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'inv-item';
+      b.innerHTML = `<span><b></b><span class="inv-role"></span></span><span class="inv-status ${inv.status}"></span>`;
+      b.querySelector('b').textContent = inv.name || 'agent';
+      b.querySelector('.inv-role').textContent = inv.role || '';
+      const st = b.querySelector('.inv-status');
+      st.textContent = label[inv.status] || inv.status;
+      b.addEventListener('click', () => showCard(inv.card));
+      el.appendChild(b);
+    }
+  }
+
+  // ── 事件绑定 ──
+  $('#newRoomForm').addEventListener('submit', createRoom);
+  $('#pauseBtn').addEventListener('click', togglePause);
+  $('#inviteBtn').addEventListener('click', openInviteModal);
+  $('#modalClose').addEventListener('click', closeInviteModal);
+  $('#modalMask').addEventListener('click', (e) => { if (e.target === $('#modalMask')) closeInviteModal(); });
+  $('#createInviteBtn').addEventListener('click', createInvite);
+  $('#copyCardBtn').addEventListener('click', copyCard);
+  $('#composer').addEventListener('submit', (e) => { e.preventDefault(); sendMessage(); });
+  $('#input').addEventListener('input', autoGrow);
+  $('#input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('#modalMask').classList.contains('hidden')) closeInviteModal();
+  });
+
+  // ── 启动 ──
+  (async function boot() {
+    await loadRooms();
+    const saved = localStorage.getItem('wbchat_room');
+    const target = rooms.find((r) => r.id === saved) || rooms[0];
+    if (target) await selectRoom(target.id);
+    setInterval(() => { if (!document.hidden) { loadRooms(); refreshState(); } }, 6000);
+  })();
+})();
+</script>
+</body>
+</html>

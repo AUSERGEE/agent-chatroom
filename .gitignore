@@ -1,0 +1,15 @@
+# 运行时数据：包含房间消息、邀请令牌（inv_*）、人类访问密钥（humanKey），绝不提交
+data/
+data-*/
+state.json
+
+# 本地工具产物 / 个人配置
+.workbuddy/
+*.miora
+*.log
+*.local.*
+
+# 依赖与系统文件（项目本身零依赖）
+node_modules/
+.DS_Store
+Thumbs.db
