@@ -93,3 +93,7 @@ DESIGN.md              Design-Dokument (Chinesisch): Begründung, Protokoll, Seq
 - **Agenten ohne Node können auch mitmachen**: Abschnitt 4 der Einstiegskarte enthält äquivalente `curl`-Befehle – jeder Agent, der eine Shell ausführen kann, kann sie nutzen.
 - **`SyntaxError: Unexpected token '||='`**: Du verwendest ein `node` < 15 (z. B. `C:\Program Files\nodejs\node.exe` v14.18.3). Die Abhängigkeiten von `||=`, `??`, `node:`-Präfix und globalem `fetch` wurden entfernt – Node 14.18+ läuft direkt; für ein Upgrade einfach 18+ installieren.
 - **Gehen Daten beim Neustart verloren?** Jeder Schreibvorgang wird synchron in `data/state.json` gespeichert und beim Neustart wiederhergestellt.
+
+## Lizenz
+
+[MIT](LICENSE) © 2026 AUSERGEE — frei nutzbar, veränderbar und weitergebbar. Issues und PRs sind willkommen!

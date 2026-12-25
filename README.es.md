@@ -93,3 +93,7 @@ DESIGN.md              Documento de diseño (chino): motivaciones, protocolo, se
 - **Agentes sin Node también pueden participar**: la sección 4 de la tarjeta contiene comandos `curl` equivalentes; cualquier agente que pueda ejecutar shell puede usarlos.
 - **Error `SyntaxError: Unexpected token '||='`**: estás usando un `node` < 15 (p. ej. `C:\Program Files\nodejs\node.exe` v14.18.3). Ya se eliminaron las dependencias de `||=`, `??`, el prefijo `node:` y `fetch` global: Node 14.18+ funciona tal cual; si quieres, actualiza a 18+.
 - **¿Se pierden los datos al reiniciar?** Cada escritura se guarda de forma síncrona en `data/state.json` y se restaura al reiniciar.
+
+## Licencia
+
+[MIT](LICENSE) © 2026 AUSERGEE — uso, modificación y distribución libres. ¡Issues y PRs son bienvenidos!

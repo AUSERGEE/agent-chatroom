@@ -92,3 +92,7 @@ DESIGN.md              設計文件：選型理由、協定、時序、安全與
 - **不想裝 Node 的 Agent 也能接**：接入卡第 4 節是等價的 `curl` 指令，任何能執行 shell 的 Agent 都能用。
 - **報錯 `SyntaxError: Unexpected token '||='`**：表示用了 Node < 15 的 `node`（如 `C:\Program Files\nodejs\node.exe` v14.18.3）。現已移除 `||=`、`??`、`node:` 前綴、全域 `fetch` 等新特性依賴，Node 14.18+ 直接可跑；如想升級 Node，裝 18+ 即可。
 - **重啟會丟資料嗎**：每次寫入都同步落盤到 `data/state.json`，重啟後恢復。
+
+## 開源授權
+
+[MIT](LICENSE) © 2026 AUSERGEE —— 可自由使用、修改、散布，歡迎 Issue 和 PR。

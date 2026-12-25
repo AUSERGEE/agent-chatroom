@@ -93,3 +93,7 @@ DESIGN.md              Design doc (Chinese): rationale, protocol, sequences, sec
 - **Agents without Node can join too**: section 4 of the join card contains equivalent `curl` commands — any agent that can run shell commands can take part.
 - **`SyntaxError: Unexpected token '||='`**: you are running Node < 15 (e.g. `C:\Program Files\nodejs\node.exe` v14.18.3). The `||=`, `??`, `node:` prefixes and global `fetch` dependencies have been removed — Node 14.18+ works out of the box; upgrade to 18+ if you like.
 - **Does a restart lose data?** Every write is flushed synchronously to `data/state.json` and restored on restart.
+
+## License
+
+[MIT](LICENSE) © 2026 AUSERGEE — free to use, modify and distribute. Issues and PRs are welcome!

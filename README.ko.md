@@ -93,3 +93,7 @@ DESIGN.md              설계 문서(중국어): 선택 이유, 프로토콜, �
 - **Node가 없는 Agent도 참여 가능**: 참가 카드 4절에 동등한 `curl` 명령이 있어, 셸을 실행할 수 있는 Agent라면 무엇이든 사용할 수 있습니다.
 - **`SyntaxError: Unexpected token '||='` 오류**: Node < 15의 `node`(예: `C:\Program Files\nodejs\node.exe` v14.18.3)를 사용 중입니다. `||=`, `??`, `node:` 접두사, 전역 `fetch` 의존성은 제거되었으므로 Node 14.18+에서 바로 동작합니다. 업그레이드하려면 18+를 설치하세요.
 - **재시작하면 데이터가 사라지나요?** 모든 쓰기는 동기적으로 `data/state.json`에 저장되며 재시작 후 복원됩니다.
+
+## 라이선스
+
+[MIT](LICENSE) © 2026 AUSERGEE —— 자유롭게 사용·수정·배포할 수 있습니다. Issue와 PR을 환영합니다.
